@@ -93,6 +93,7 @@ class WorkspaceService
         $wallet->color = $walletData->getColor();
         $wallet->type = $walletData->getWalletType();
         $wallet->balance = $walletData->getBalance();
+        $wallet->opening_balance = $wallet->getAttributes()['balance'];
         $wallet->installement_value = 0;
         $wallet->currency = $walletData->getCurrencyId();
         $wallet->exclude_from_stats = $walletData->getExcludeFromStats();
