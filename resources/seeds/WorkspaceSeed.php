@@ -3,6 +3,9 @@
 use Phinx\Seed\AbstractSeed;
 use Budgetcontrol\Library\Model\User;
 use Budgetcontrol\Library\Model\Workspace;
+use Budgetcontrol\Library\Model\Currency;
+use Budgetcontrol\Library\Model\WorkspaceSettings as Model;
+use Budgetcontrol\Library\ValueObject\WorkspaceSetting;
 use Illuminate\Database\Capsule\Manager as DB;
 
 class WorkspaceSeed extends AbstractSeed
@@ -26,11 +29,11 @@ class WorkspaceSeed extends AbstractSeed
             'user_id' => 1,
         ]);
 
-        DB::table('workspace_settings')->insert([
-            'workspace_id' => 2,
-            'setting' => 'app_configurations',
-            'data' => '{"currency": {"name": "euro", "symbol":"€","id":1}, "payment_type_id": 1}',
-        ]);
+        $workspaceSettings = new Model();
+        $workspaceSettings->workspace_id = 2;
+        $workspaceSettings->setting = 'app_configurations';
+        $workspaceSettings->data = WorkspaceSetting::create(Currency::find(2), 1);
+        $workspaceSettings->save();
 
     }
 }

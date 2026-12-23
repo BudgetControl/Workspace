@@ -71,7 +71,7 @@
         "fakerphp/faker": "^1.23",
         "budgetcontrol/seeds": "^v0.2",
         "mlabfactory/phpunit-self-api-integration": "^v1.1-beta",
-        "budgetcontrol/schema-registry-service": "^v1.2"
+        "budgetcontrol/schema-registry-service": "^1.7.0"
     },
     "autoload": {
         "psr-4": {
