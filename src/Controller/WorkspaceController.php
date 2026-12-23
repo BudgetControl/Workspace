@@ -50,15 +50,19 @@ class WorkspaceController
     {
         $userId = $arg['userId'];
         $service = WorkspaceService::getWorkspacesList($userId);
-        $wsSetting = json_decode($service['data']);
-
-        $serviceResponse = array_merge($service, [
-            'settings' => $wsSetting
-        ]);
 
         if (empty($service)) {
             return response(["error" => "No workspaces found"], 404);
         }
+
+        $serviceResponse = array_map(function ($workspace) {
+            $workspace->settings = isset($workspace->data) && is_string($workspace->data)
+                ? json_decode($workspace->data)
+                : null;
+            unset($workspace->data);
+
+            return $workspace;
+        }, $service);
 
         return response($serviceResponse);
     }
