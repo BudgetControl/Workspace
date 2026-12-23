@@ -2,22 +2,22 @@
 
 namespace Budgetcontrol\Workspace\Service;
 
-use Budgetcontrol\Library\Entity\Wallet as EntityWallet;
+use Budgetcontrol\Connector\Entities\Payloads\Mailer\SharedWorkspace;
+use Budgetcontrol\Connector\Entities\Payloads\Notification\PushNotification;
 use Budgetcontrol\Library\Model\Currency;
 use Illuminate\Support\Facades\Log;
-use Budgetcontrol\Workspace\Facade\Mail;
 use Illuminate\Database\Capsule\Manager as Capsule;
 use Budgetcontrol\Workspace\Domain\Entity\Workspace;
-use BudgetcontrolLibs\Mailer\View\ShareWorkspaceView;
 use Budgetcontrol\Workspace\Exceptions\WorkspaceException;
 use Budgetcontrol\Library\Model\Workspace as ModelWorkspace;
 use Budgetcontrol\Library\Model\User;
 use Budgetcontrol\Library\Model\Wallet;
 use Budgetcontrol\Library\ValueObject\WorkspaceSetting;
-use Budgetcontrol\Workspace\Domain\Model\WorkspaceSettings;
 use Budgetcontrol\Workspace\Domain\Repository\WorkspaceRepository;
 use Budgetcontrol\Workspace\ValueObjects\Wallet as ValueObjectsWallet;
 use Budgetcontrol\Workspace\ValueObjects\Workspace as ValueObjectsWorkspace;
+use Budgetcontrol\Library\Model\WorkspaceSettings;
+use Budgetcontrol\Workspace\Facade\Client;
 
 /**
  * Represents a service for managing workspaces.
@@ -33,13 +33,13 @@ class WorkspaceService
     const DEFAULT_PAYMENT_TYPE = 1;
 
     public function __construct(int $userId, ?string $uuid = null)
-    {   
+    {
         $this->userId = $userId;
         $this->repository = new WorkspaceRepository();
 
-        if(empty($uuid)) {
+        if (empty($uuid)) {
             $this->workspace = self::getLastWorkspace($userId);
-        }else{
+        } else {
 
             $workspace = $this->repository->getWorkspaceWithUsers($uuid);
             $workspaceSettings = $this->repository->getWorkspaceSettigs($workspace);
@@ -50,7 +50,6 @@ class WorkspaceService
                 $workspaceSettings,
                 $user
             );
-
         }
     }
 
@@ -61,11 +60,11 @@ class WorkspaceService
     public static function createNewWorkspace(ValueObjectsWorkspace $workspaceData, ValueObjectsWallet $walletData, int $userId): Workspace
     {
         //check if user id is valid
-        if(empty(User::find($userId))) {
+        if (empty(User::find($userId))) {
             throw new WorkspaceException("No user found", 500);
         }
 
-        if(empty($workspaceData->getName())) {
+        if (empty($workspaceData->getName())) {
             throw new WorkspaceException("Workspace name is required", 500);
         }
 
@@ -81,7 +80,7 @@ class WorkspaceService
         $workspace->users()->attach(User::find($userId));
         $wsId = $workspace->id;
 
-        if(empty($wsId)) {
+        if (empty($wsId)) {
             throw new WorkspaceException("No Workspace found", 500);
         }
 
@@ -100,7 +99,7 @@ class WorkspaceService
         $wallet->workspace_id = $wsId;
         $wallet->save();
 
-        $defaultCurrency = Currency::where('id',self::DEFAULT_CURRENCY)->first();
+        $defaultCurrency = Currency::where('id', self::DEFAULT_CURRENCY)->first();
         $workspaceSettings = WorkspaceSetting::create($defaultCurrency, self::DEFAULT_PAYMENT_TYPE);
 
         // 3) setup default settings
@@ -129,6 +128,14 @@ class WorkspaceService
     }
 
     /**
+     * retrive WS informations
+     */
+    public function getSharedWorkspace(): Workspace
+    {
+        return $this->workspace;
+    }
+
+    /**
      * get last used workspace by user ID
      */
     public static function getLastWorkspace(int $userId): Workspace
@@ -142,7 +149,7 @@ class WorkspaceService
         limit 1;
         ");
 
-        if(empty($ws)) {
+        if (empty($ws)) {
             throw new WorkspaceException("No workspace found", 404);
         }
 
@@ -188,7 +195,7 @@ class WorkspaceService
 
         return $ws;
     }
-    
+
     /**
      * Sets the current workspace for a user.
      *
@@ -199,15 +206,15 @@ class WorkspaceService
     public static function activateWorkspace(string $wsId, int $userId): void
     {
         $workspaces = self::getWorkspacesList($userId);
-        foreach($workspaces as $workspace) {
+        foreach ($workspaces as $workspace) {
             $current = false;
-            if($workspace->uuid == $wsId) {
+            if ($workspace->uuid == $wsId) {
                 $current = true;
             }
 
             $ws = ModelWorkspace::where('uuid', $wsId)->first();
-                $ws->current = $current;
-                $ws->save();
+            $ws->current = $current;
+            $ws->save();
         }
     }
 
@@ -225,6 +232,19 @@ class WorkspaceService
     }
 
     /**
+     * Unshares a workspace with a user.
+     *
+     * @param string $wsId The ID of the workspace to be unshared.
+     * @param User $user The user to unshare the workspace with.
+     * @return void
+     */
+    public static function unShareWorkspace(string $wsId, User $user): void
+    {
+        $ws = ModelWorkspace::where('uuid', $wsId)->first();
+        $ws->users()->detach($user);
+    }
+
+    /**
      * Share the workspace with the specified users.
      *
      * @param array $usersToShare An array of users uuid to share the workspace with.
@@ -238,29 +258,15 @@ class WorkspaceService
         //atttach current user
         $this->workspace->getWorkspace()->users()->attach($this->workspace->getUser());
 
-        foreach($usersToShare as $user) {
+        foreach ($usersToShare as $user) {
             $userFound = User::where('uuid', $user)->first();
-            if(empty($userFound)) {
+            if (empty($userFound)) {
                 Log::error("No user found with id: " . $userFound);
             }
 
             $this->workspace->getWorkspace()->users()->attach($userFound);
 
-            try{
-                $emailView = new ShareWorkspaceView();
-                $emailView->setUserEmail($userFound->email);
-                $emailView->setUserName($userFound->name);
-                $emailView->setWorkspaceName($this->workspace->getWorkspace()->name);
-                $emailView->setUserFrom($this->workspace->getUser()->name);
-                $subject = $this->workspace->getUser()->name." has just shared his Wallet (".$this->workspace->getWorkspace()->name.") with you. Access Budget Control to view it";
-                
-                Mail::send($userFound->email, $subject, $emailView);
-
-            } catch (\Throwable $e) {
-                Log::error("Error sharing workspace, could not send email: " . $e->getMessage());
-            }
         }
-        
     }
 
     public function workspaceRelationsUsers(int $wsId): array
